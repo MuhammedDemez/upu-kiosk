@@ -1,0 +1,45 @@
+name: APK derle
+
+on:
+  push:
+  workflow_dispatch:
+    inputs:
+      upuAppPackage:
+        description: "upu.io HMI paket adı (boş bırakılırsa gradle.properties'teki değer)"
+        required: false
+        default: ""
+
+defaults:
+  run:
+    working-directory: upu-kiosk
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - uses: android-actions/setup-android@v3
+
+      - uses: gradle/actions/setup-gradle@v4
+
+      - name: Derle (debug + qa)
+        run: |
+          chmod +x gradlew
+          PKG_ARG=""
+          if [ -n "${{ github.event.inputs.upuAppPackage }}" ]; then
+            PKG_ARG="-PupuAppPackage=${{ github.event.inputs.upuAppPackage }}"
+          fi
+          ./gradlew --no-daemon $PKG_ARG assembleDebug assembleQa
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: upu-kiosk-apk
+          path: |
+            upu-kiosk/app/build/outputs/apk/debug/app-debug.apk
+            upu-kiosk/app/build/outputs/apk/qa/app-qa.apk

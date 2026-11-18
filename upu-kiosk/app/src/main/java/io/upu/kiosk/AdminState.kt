@@ -20,6 +20,7 @@ object AdminState {
     private const val K_LOCKOUT_UNTIL = "pin_lockout_until"
     private const val K_PAUSED_UNTIL = "paused_until"
     private const val K_DEBUG_UNTIL = "debug_until"
+    private const val K_KIOSK_ENABLED = "kiosk_enabled"
 
     private const val ITERATIONS = 120_000
     private const val KEY_BITS = 256
@@ -90,6 +91,11 @@ object AdminState {
     fun isDebugWindowOpen(ctx: Context) = p(ctx).getLong(K_DEBUG_UNTIL, 0) > now()
     fun setDebugUntil(ctx: Context, until: Long) = p(ctx).edit().putLong(K_DEBUG_UNTIL, until).apply()
     fun clearDebug(ctx: Context) = p(ctx).edit().remove(K_DEBUG_UNTIL).apply()
+
+    // ---------- Kiosk kilidi açık/kapalı (kalıcı, yetki korunur) ----------
+
+    fun isKioskEnabled(ctx: Context) = p(ctx).getBoolean(K_KIOSK_ENABLED, true)
+    fun setKioskEnabled(ctx: Context, on: Boolean) = p(ctx).edit().putBoolean(K_KIOSK_ENABLED, on).apply()
 
     fun clearAll(ctx: Context) = p(ctx).edit().clear().apply()
 

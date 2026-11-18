@@ -10,6 +10,7 @@ import android.view.WindowManager
 import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
@@ -31,6 +32,7 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -49,6 +51,8 @@ class KioskActivity : ComponentActivity() {
     private lateinit var dpm: DevicePolicyManager
 
     private var status by mutableStateOf("")
+    private var targetLabel by mutableStateOf("")
+    private var lockOff by mutableStateOf(false)
     private var countdown by mutableStateOf<Int?>(null)
     private var countdownJob: Job? = null
     private val cornerTaps = ArrayDeque<Long>()
@@ -67,20 +71,35 @@ class KioskActivity : ComponentActivity() {
             KioskScreen(
                 status = status,
                 countdown = countdown,
+                targetLabel = targetLabel,
+                lockOff = lockOff,
                 onStartNow = { startUpuNow() },
                 onCornerTap = { onCornerTap() },
+                onOpenAdmin = { startActivity(Intent(this, AdminActivity::class.java)) },
             )
         }
     }
 
     override fun onResume() {
         super.onResume()
+        lockOff = false
         if (!dpm.isDeviceOwnerApp(packageName)) {
             status = "Cihaz sahibi değil – kurulum gerekli"
             countdown = null
             return
         }
         PolicyManager.applyAll(this)
+        val target = TargetApp.get(this)
+        targetLabel = if (target != null) TargetApp.label(this, target) else ""
+
+        if (!AdminState.isKioskEnabled(this)) {
+            // Kilit kapalı: yetki duruyor, tablet normal kullanılıyor.
+            try { stopLockTask() } catch (e: Exception) { /* zaten kilitli değil */ }
+            lockOff = true
+            status = "Kiosk kilidi kapalı. Açmak için yönetici menüsüne girin."
+            countdown = null
+            return
+        }
 
         if (AdminState.isPaused(this)) {
             val min = (AdminState.pausedRemainingMs(this) / 60_000L) + 1
@@ -94,15 +113,26 @@ class KioskActivity : ComponentActivity() {
             try { startLockTask() } catch (e: Exception) { Log.e(TAG, "startLockTask başarısız", e) }
         }
 
-        // İlk kurulum: PIN belirlenmeden upu.io açılmaz.
+        // İlk kurulum: PIN belirlenmeden hiçbir uygulama açılmaz.
         if (!AdminState.hasPin(this)) {
             status = "İlk kurulum: yönetici PIN'i belirleyin"
             startActivity(Intent(this, AdminActivity::class.java))
             return
         }
 
+        if (target == null) {
+            if (ProvisioningConfig.hasHmiSource(this)) {
+                waitForUpuInstall()  // QR kurulumu: HMI indiriliyor
+            } else {
+                status = "Kilitlenecek uygulama seçilmedi.\nSol üst köşeye 7 kez dokunup yönetici menüsünden seçin."
+                countdown = null
+            }
+            return
+        }
+
         if (!UpuLauncher.isInstalled(this)) {
-            waitForUpuInstall()
+            status = "Seçili uygulama yüklü değil: $targetLabel"
+            countdown = null
             return
         }
 
@@ -110,16 +140,17 @@ class KioskActivity : ComponentActivity() {
         startCountdown(if (firstLaunchSinceBoot) 2 else 10)
     }
 
-    /** QR kurulumundan sonra upu.io HMI indirilip kurulana kadar bekler, sonra başlatır. */
+    /** QR kurulumundan sonra HMI indirilip kurulana kadar bekler, sonra başlatır. */
     private fun waitForUpuInstall() {
         cancelCountdown()
         HmiInstaller.ensureInstalled(this)
         countdownJob = lifecycleScope.launch {
             while (!UpuLauncher.isInstalled(this@KioskActivity)) {
-                status = HmiInstaller.status.ifEmpty { "upu.io yüklü değil (${BuildConfig.UPU_APP_PACKAGE})" }
+                status = HmiInstaller.status.ifEmpty { "Uygulama indiriliyor…" }
                 if (!HmiInstaller.isRunning()) HmiInstaller.ensureInstalled(this@KioskActivity)
                 delay(3000)
             }
+            targetLabel = TargetApp.label(this@KioskActivity, TargetApp.get(this@KioskActivity))
             status = ""
             startCountdown(2)
         }
@@ -153,7 +184,7 @@ class KioskActivity : ComponentActivity() {
         if (UpuLauncher.launch(this)) {
             firstLaunchSinceBoot = false
         } else {
-            status = "upu.io başlatılamadı (${BuildConfig.UPU_APP_PACKAGE})"
+            status = "Uygulama başlatılamadı: $targetLabel"
         }
     }
 
@@ -179,8 +210,11 @@ class KioskActivity : ComponentActivity() {
 private fun KioskScreen(
     status: String,
     countdown: Int?,
+    targetLabel: String,
+    lockOff: Boolean,
     onStartNow: () -> Unit,
     onCornerTap: () -> Unit,
+    onOpenAdmin: () -> Unit,
 ) {
     Box(
         Modifier
@@ -192,25 +226,36 @@ private fun KioskScreen(
                 .align(Alignment.Center)
                 .padding(32.dp),
             horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(28.dp),
+            verticalArrangement = Arrangement.spacedBy(24.dp),
         ) {
-            Text("upu.io", color = Color.White, fontSize = 72.sp, fontWeight = FontWeight.Bold)
+            Image(
+                painter = painterResource(R.drawable.upu_logo_white),
+                contentDescription = "upu",
+                modifier = Modifier.size(96.dp),
+            )
+            Text("upu-mdm", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            if (targetLabel.isNotEmpty() && !lockOff) {
+                Text("Kilitli uygulama: $targetLabel", color = Color(0xFF8B95A1), fontSize = 18.sp)
+            }
             if (status.isNotEmpty()) {
                 Text(status, color = Color(0xFFFFC857), fontSize = 22.sp, textAlign = TextAlign.Center)
             }
             if (countdown != null) {
                 Text(
-                    "upu.io $countdown sn içinde açılıyor",
+                    "$targetLabel $countdown sn içinde açılıyor",
                     color = Color(0xFFB8C1CC), fontSize = 24.sp
                 )
             }
-            Button(
-                onClick = onStartNow,
-                modifier = Modifier
-                    .height(80.dp)
-                    .widthIn(min = 320.dp),
-            ) {
-                Text("Şimdi başlat", fontSize = 26.sp)
+            if (lockOff) {
+                Button(
+                    onClick = onOpenAdmin,
+                    modifier = Modifier.height(72.dp).widthIn(min = 320.dp),
+                ) { Text("Yönetici menüsü", fontSize = 24.sp) }
+            } else if (targetLabel.isNotEmpty()) {
+                Button(
+                    onClick = onStartNow,
+                    modifier = Modifier.height(80.dp).widthIn(min = 320.dp),
+                ) { Text("Şimdi başlat", fontSize = 26.sp) }
             }
         }
 

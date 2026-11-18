@@ -1,4 +1,26 @@
-# upu.io Kiosk — Test Uygulaması (Faz 1 / K1–K9)
+# upu-mdm — Kiosk / Cihaz Yönetimi (v1.1)
+
+## v1.1'de yeni
+- **Ad ve ikon:** Uygulama adı `upu-mdm`, upu logosu ikon olarak.
+- **Kilitlenecek uygulamayı seçme:** Yönetici menüsü → *Kilitlenecek uygulamayı seç*. Tabletteki
+  uygulamalar listelenir (Ayarlar, tarayıcılar, uygulama mağazaları listede yoktur). Tek APK her
+  uygulama için kullanılır; derlemede paket adı vermek gerekmez.
+- **Kiosk kilidini kapat / aç:** Tablet normal kullanıma döner ama **yönetici yetkisi silinmez**.
+  Tekrar açmak için ADB gerekmez: tablette *upu-mdm* uygulamasını açın → *Yönetici menüsü* → PIN →
+  *Kiosk kilidini aç*. (Kilit kapalıyken de Wi-Fi ayarları ve fabrika sıfırlama kapalı kalır.)
+  Kilidi kapattıktan sonra Android "ana ekran uygulaması seçin" diye sorabilir: tabletin kendi
+  ana ekranını seçip **Her zaman** deyin.
+- **upu-mdm'yi tamamen kaldır:** Yalnızca cihaz iadesi/sıfırlama içindir; yetkiyi siler, tekrar
+  kurulum için ADB veya QR gerekir.
+- **Sabit test imzası:** `debug` ve `qa` derlemeleri `keys/test-signing.jks` ile imzalanır. Böylece
+  yeni sürüm eskisinin üstüne kurulur ve yönetici yetkisi korunur:
+  `adb install -r -t app-debug.apk`. Bu anahtar yalnızca TEST içindir; sahada release anahtarı kullanın.
+
+> Uygulama kimliği (`io.upu.kiosk`) değişmedi; ADB komutları ve QR aynen geçerli.
+
+---
+
+# Kurulum ve test rehberi
 
 "upu.io HMI Tablet Kiosk Modu — Geliştirme Dökümanı"na birebir uyan Android projesi.
 Paket: `io.upu.kiosk` · Kotlin + Jetpack Compose · minSdk 28 · targetSdk 36

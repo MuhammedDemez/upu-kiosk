@@ -12,11 +12,24 @@
     <!-- Android 11+: upu.io'yu görebilmek ve başlatabilmek için şart -->
     <queries>
         <package android:name="${upuAppPackage}" />
+        <!-- Kilitlenecek uygulamayı seçmek için: başlatılabilir tüm uygulamaları görebilmek -->
+        <intent>
+            <action android:name="android.intent.action.MAIN" />
+            <category android:name="android.intent.category.LAUNCHER" />
+        </intent>
+        <!-- Tarayıcıları seçim listesinden çıkarmak için -->
+        <intent>
+            <action android:name="android.intent.action.VIEW" />
+            <category android:name="android.intent.category.BROWSABLE" />
+            <data android:scheme="https" />
+        </intent>
     </queries>
 
     <application
         android:allowBackup="false"
-        android:label="upu.io Kiosk"
+        android:icon="@mipmap/ic_launcher"
+        android:roundIcon="@mipmap/ic_launcher_round"
+        android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.UpuKiosk">
 

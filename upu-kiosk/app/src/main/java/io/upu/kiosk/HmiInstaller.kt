@@ -37,7 +37,7 @@ object HmiInstaller {
     /** upu.io yüklü değilse ve QR'da kaynak varsa indirip kurar. Aynı anda tek iş çalışır. */
     fun ensureInstalled(ctx: Context) {
         val app = ctx.applicationContext
-        if (UpuLauncher.isInstalled(app)) return
+        if (TargetApp.isLaunchable(app, BuildConfig.UPU_APP_PACKAGE)) return
         if (!PolicyManager.isDeviceOwner(app)) return
         if (!ProvisioningConfig.hasHmiSource(app)) {
             status = "upu.io yüklü değil ve QR'da indirme adresi yok"

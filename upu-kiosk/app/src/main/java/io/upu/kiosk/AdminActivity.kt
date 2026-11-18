@@ -14,6 +14,13 @@ import androidx.activity.ComponentActivity
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.background
+import androidx.compose.foundation.Image
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.core.graphics.drawable.toBitmap
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -51,7 +58,7 @@ import java.net.Inet4Address
 /** PIN korumalı yönetici menüsü (Bölüm 4.7). */
 class AdminActivity : ComponentActivity() {
 
-    private enum class Screen { SET_PIN, ENTER_PIN, MENU, WIFI, INFO, CHANGE_PIN, REMOVE_1, REMOVE_2 }
+    private enum class Screen { SET_PIN, ENTER_PIN, MENU, PICK_APP, WIFI, INFO, CHANGE_PIN, REMOVE_1, REMOVE_2 }
 
     private var screen by mutableStateOf(Screen.ENTER_PIN)
     private var message by mutableStateOf("")
@@ -66,7 +73,7 @@ class AdminActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when (screen) {
                     Screen.SET_PIN -> Unit // PIN belirlenmeden çıkılamaz
-                    Screen.WIFI, Screen.INFO, Screen.CHANGE_PIN, Screen.REMOVE_1, Screen.REMOVE_2 -> go(Screen.MENU)
+                    Screen.PICK_APP, Screen.WIFI, Screen.INFO, Screen.CHANGE_PIN, Screen.REMOVE_1, Screen.REMOVE_2 -> go(Screen.MENU)
                     else -> finish()
                 }
             }
@@ -87,10 +94,11 @@ class AdminActivity : ComponentActivity() {
                         Screen.SET_PIN -> NewPinForm("Yönetici PIN'i belirleyin") { pin ->
                             AdminState.setPin(this@AdminActivity, pin)
                             toast("PIN kaydedildi")
-                            go(Screen.MENU)
+                            go(if (TargetApp.get(this@AdminActivity) == null) Screen.PICK_APP else Screen.MENU)
                         }
                         Screen.ENTER_PIN -> EnterPinForm()
                         Screen.MENU -> Menu()
+                        Screen.PICK_APP -> PickApp()
                         Screen.WIFI -> WifiForm()
                         Screen.INFO -> DeviceInfo()
                         Screen.CHANGE_PIN -> NewPinForm("Yeni PIN") { pin ->
@@ -189,32 +197,67 @@ class AdminActivity : ComponentActivity() {
     }
 
     @Composable
+    private fun SectionLabel(t: String) =
+        Text(t, color = Color(0xFF8B95A1), fontSize = 15.sp,
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth().padding(top = 8.dp))
+
+    @Composable
     private fun Menu() {
         val ctx = this@AdminActivity
         @Suppress("UNUSED_VARIABLE") val t = tick
         val paused = AdminState.isPaused(ctx)
+        val enabled = AdminState.isKioskEnabled(ctx)
+        val target = TargetApp.get(ctx)
         Title("Yönetici menüsü")
+        Text(
+            "Kilit: " + (if (!enabled) "KAPALI" else if (paused) "duraklatıldı" else "açık") +
+                "  ·  Uygulama: " + TargetApp.label(ctx, target),
+            color = Color(0xFFB8C1CC), fontSize = 16.sp,
+        )
 
-        MenuButton("Wi-Fi ağını tanımla") { go(Screen.WIFI) }
-        MenuButton("upu.io'yu yeniden başlat") {
-            if (UpuLauncher.launch(ctx, clearTask = true)) finish()
-            else message = "upu.io başlatılamadı"
-        }
-        if (!paused) {
-            MenuButton("Kiosk'u 15 dk duraklat") {
-                PolicyManager.pauseLock(ctx, 15)
-                toast("Kiosk 15 dk duraklatıldı")
-                tick++
+        SectionLabel("KİOSK")
+        MenuButton("Kilitlenecek uygulamayı seç") { go(Screen.PICK_APP) }
+        if (enabled) {
+            MenuButton("Kiosk kilidini kapat") {
+                PolicyManager.setKioskEnabled(ctx, false)
+                toast("Kiosk kilidi kapatıldı. Yönetici yetkisi korunuyor.")
+                finishAffinity()  // tablet normal ana ekrana döner
             }
         } else {
-            MenuButton("Duraklatmayı şimdi bitir") {
-                PolicyManager.endPauseNow(ctx)
-                finish() // KioskActivity öne gelir ve kilidi yeniden başlatır
-            }
-            MenuButton("Ayarları aç (duraklatmada)") {
-                startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            MenuButton("Kiosk kilidini aç") {
+                PolicyManager.setKioskEnabled(ctx, true)
+                toast("Kiosk kilidi açıldı")
+                finish()  // KioskActivity öne gelir ve kilitler
             }
         }
+        if (target != null) {
+            MenuButton("Uygulamayı yeniden başlat") {
+                if (UpuLauncher.launch(ctx, clearTask = true)) finish()
+                else message = "Uygulama başlatılamadı"
+            }
+        }
+
+        if (enabled) {
+            SectionLabel("BAKIM")
+            if (!paused) {
+                MenuButton("Kiosk'u 15 dk duraklat") {
+                    PolicyManager.pauseLock(ctx, 15)
+                    toast("Kiosk 15 dk duraklatıldı")
+                    tick++
+                }
+            } else {
+                MenuButton("Duraklatmayı şimdi bitir") {
+                    PolicyManager.endPauseNow(ctx)
+                    finish() // KioskActivity öne gelir ve kilidi yeniden başlatır
+                }
+                MenuButton("Ayarları aç (duraklatmada)") {
+                    startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                }
+            }
+        }
+
+        SectionLabel("CİHAZ")
+        MenuButton("Wi-Fi ağını tanımla") { go(Screen.WIFI) }
         MenuButton(
             if (BuildConfig.PRODUCTION) "USB hata ayıklamayı 30 dk aç"
             else "USB hata ayıklama (debug build'de zaten açık)"
@@ -228,8 +271,67 @@ class AdminActivity : ComponentActivity() {
         }
         MenuButton("Cihaz bilgisi") { go(Screen.INFO) }
         MenuButton("PIN değiştir") { go(Screen.CHANGE_PIN) }
-        MenuButton("Kiosk'u tamamen kaldır", danger = true) { go(Screen.REMOVE_1) }
+
+        SectionLabel("TEHLİKELİ")
+        MenuButton("upu-mdm'yi tamamen kaldır", danger = true) { go(Screen.REMOVE_1) }
         OutlinedButton(onClick = { finish() }) { Text("Kapat") }
+    }
+
+    // ---------------- Uygulama seçimi ----------------
+
+    @Composable
+    private fun PickApp() {
+        val ctx = this@AdminActivity
+        val apps = remember { TargetApp.candidates(ctx) }
+        val current = TargetApp.get(ctx)
+        var query by remember { mutableStateOf("") }
+        Title("Kilitlenecek uygulama")
+        Text(
+            "Seçtiğiniz uygulama kiosk modunda açılır. Ayarlar, tarayıcılar ve uygulama mağazaları listede yer almaz.",
+            color = Color.Gray, fontSize = 15.sp,
+            modifier = Modifier.widthIn(max = 560.dp),
+        )
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, label = { Text("Ara") },
+            singleLine = true, modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        )
+        val shown = apps.filter {
+            query.isBlank() || it.label.contains(query, ignoreCase = true) || it.pkg.contains(query, ignoreCase = true)
+        }
+        if (shown.isEmpty()) Text("Uygulama bulunamadı", color = Color.Gray)
+        shown.forEach { app ->
+            val selected = app.pkg == current
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .widthIn(max = 560.dp).fillMaxWidth()
+                    .background(
+                        if (selected) Color(0xFF1F3A5F) else Color(0xFF161B22),
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable {
+                        PolicyManager.changeTarget(ctx, app.pkg)
+                        toast("${app.label} kilitlenecek")
+                        go(Screen.MENU)
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                val bmp = remember(app.pkg) {
+                    try { app.icon?.toBitmap(96, 96)?.asImageBitmap() } catch (e: Exception) { null }
+                }
+                if (bmp != null) {
+                    Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(44.dp))
+                } else {
+                    Spacer(Modifier.size(44.dp))
+                }
+                Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                    Text(app.label, color = Color.White, fontSize = 18.sp)
+                    Text(app.pkg, color = Color.Gray, fontSize = 13.sp)
+                }
+                if (selected) Text("✓ seçili", color = Color(0xFF7CC4FF), fontSize = 15.sp)
+            }
+        }
+        OutlinedButton(onClick = { go(Screen.MENU) }) { Text("Geri") }
     }
 
     // ---------------- Wi-Fi ----------------
@@ -301,8 +403,9 @@ class AdminActivity : ComponentActivity() {
             "Model" to "${Build.MANUFACTURER} ${Build.MODEL}",
             "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "Seri no" to serial,
-            "upu.io Kiosk" to ver(packageName) + if (BuildConfig.PRODUCTION) " · release" else " · debug",
-            "upu.io HMI" to "${BuildConfig.UPU_APP_PACKAGE} · ${ver(BuildConfig.UPU_APP_PACKAGE)}",
+            "upu-mdm" to ver(packageName) + if (BuildConfig.PRODUCTION) " · release" else " · debug",
+            "Kilitli uygulama" to (TargetApp.get(ctx)?.let { "${TargetApp.label(ctx, it)} · $it · ${ver(it)}" } ?: "seçilmedi"),
+            "Kiosk kilidi" to if (AdminState.isKioskEnabled(ctx)) "açık" else "kapalı",
             "Device Owner" to if (PolicyManager.isDeviceOwner(ctx)) "evet" else "HAYIR",
             "Kilit modu" to lockState,
             "Duraklatma" to if (AdminState.isPaused(ctx)) "açık" else "kapalı",
@@ -323,11 +426,14 @@ class AdminActivity : ComponentActivity() {
 
     @Composable
     private fun RemoveStep1() {
-        Title("Kiosk'u tamamen kaldır")
+        Title("upu-mdm'yi tamamen kaldır")
         Text(
-            "Tüm kısıtlamalar kalkar ve tablet normal tablete döner. " +
-                "Bu işlem yalnızca geliştirme veya cihaz iadesi içindir.",
+            "Tüm kısıtlamalar kalkar ve yönetici yetkisi SİLİNİR. Tekrar kurmak için bilgisayardan " +
+                "(ADB) veya QR ile kurulum gerekir.\n\nSadece kilidi kapatmak istiyorsanız bunun yerine " +
+                "menüdeki \"Kiosk kilidini kapat\" butonunu kullanın; yetki korunur.\n\n" +
+                "Bu işlem yalnızca cihaz iadesi veya sıfırlama içindir.",
             color = Color.White, fontSize = 18.sp,
+            modifier = Modifier.widthIn(max = 560.dp),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
             Button(
@@ -353,7 +459,7 @@ class AdminActivity : ComponentActivity() {
                         PolicyManager.removeKiosk(this@AdminActivity)
                         Toast.makeText(
                             this@AdminActivity,
-                            "Kiosk kaldırıldı. Uygulamalar artık normal şekilde silinebilir.",
+                            "upu-mdm kaldırıldı. Uygulamalar artık normal şekilde silinebilir.",
                             Toast.LENGTH_LONG,
                         ).show()
                         finishAffinity()

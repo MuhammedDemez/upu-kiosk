@@ -63,31 +63,41 @@ object PolicyManager {
 
     fun isDeviceOwner(ctx: Context) = dpm(ctx).isDeviceOwnerApp(ctx.packageName)
 
-    fun lockPackages(ctx: Context) = arrayOf(ctx.packageName, BuildConfig.UPU_APP_PACKAGE)
+    /** Kiosk + seçili uygulama (seçim yoksa yalnızca kiosk). */
+    fun lockPackages(ctx: Context): Array<String> =
+        listOfNotNull(ctx.packageName, TargetApp.get(ctx)).distinct().toTypedArray()
 
     fun applyAll(ctx: Context) {
         val dpm = dpm(ctx)
         val admin = admin(ctx)
         if (!dpm.isDeviceOwnerApp(ctx.packageName)) return  // DO değilse dokunma
         val pkgs = lockPackages(ctx)
+        val enabled = AdminState.isKioskEnabled(ctx)
 
-        // Duraklatmadaysa izin listesi boş kalır (kilit kalkar); diğer kısıtlamalar yine uygulanır.
-        val lockList = if (AdminState.isPaused(ctx)) emptyArray<String>() else pkgs
+        // Kilit kapalıysa veya duraklatmadaysa izin listesi boş kalır (kilit kalkar).
+        // Wi-Fi, sıfırlama vb. koruma kısıtlamaları her durumda uygulanır.
+        val locked = enabled && !AdminState.isPaused(ctx)
+        val lockList = if (locked) pkgs else emptyArray<String>()
         safe("setLockTaskPackages") { dpm.setLockTaskPackages(admin, lockList) }
         safe("setLockTaskFeatures") {
             dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO)
         }
-        safe("persistentHome") {
-            val home = IntentFilter(Intent.ACTION_MAIN).apply {
-                addCategory(Intent.CATEGORY_HOME)
-                addCategory(Intent.CATEGORY_DEFAULT)
+        if (enabled) {
+            safe("persistentHome") {
+                val home = IntentFilter(Intent.ACTION_MAIN).apply {
+                    addCategory(Intent.CATEGORY_HOME)
+                    addCategory(Intent.CATEGORY_DEFAULT)
+                }
+                dpm.addPersistentPreferredActivity(
+                    admin, home, ComponentName(ctx, KioskActivity::class.java)
+                )
             }
-            dpm.addPersistentPreferredActivity(
-                admin, home, ComponentName(ctx, KioskActivity::class.java)
-            )
+        } else {
+            // Kilit kapalı: tabletin normal ana ekranı kullanılır.
+            safe("clearHome") { dpm.clearPackagePersistentPreferredActivities(admin, ctx.packageName) }
         }
-        safe("setKeyguardDisabled") { dpm.setKeyguardDisabled(admin, true) }
-        safe("setStatusBarDisabled") { dpm.setStatusBarDisabled(admin, true) }
+        safe("setKeyguardDisabled") { dpm.setKeyguardDisabled(admin, enabled) }
+        safe("setStatusBarDisabled") { dpm.setStatusBarDisabled(admin, enabled) }
 
         val r = BASE_RESTRICTIONS.toMutableList()
         if (Build.VERSION.SDK_INT >= 33) r += UserManager.DISALLOW_SHARING_ADMIN_CONFIGURED_WIFI
@@ -103,28 +113,48 @@ object PolicyManager {
         if (Build.VERSION.SDK_INT >= 30)
             safe("userControlDisabled") { dpm.setUserControlDisabledPackages(admin, pkgs.toList()) }
 
-        grantUpuPermissions(ctx)
+        grantTargetPermissions(ctx)
 
         safe("stayOnWhilePlugged") {
-            dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, "7")
+            dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, if (enabled) "7" else "0")
         }
     }
 
-    private fun grantUpuPermissions(ctx: Context) {
+    /** Kilitlenecek uygulamayı değiştirir; eski uygulamanın kaldırma engelini kaldırır. */
+    fun changeTarget(ctx: Context, newPkg: String) {
+        val old = TargetApp.get(ctx)
+        if (old != null && old != newPkg && isDeviceOwner(ctx)) {
+            safe("unblock $old") { dpm(ctx).setUninstallBlocked(admin(ctx), old, false) }
+        }
+        TargetApp.set(ctx, newPkg)
+        applyAll(ctx)
+        Log.i(TAG, "Kilitlenecek uygulama: $newPkg")
+    }
+
+    /** Kiosk kilidini kalıcı olarak açar/kapatır. Device Owner yetkisi KORUNUR. */
+    fun setKioskEnabled(ctx: Context, enabled: Boolean) {
+        AdminState.setKioskEnabled(ctx, enabled)
+        if (enabled) AdminState.clearPause(ctx)
+        applyAll(ctx)
+        Log.i(TAG, "Kiosk kilidi " + if (enabled) "açıldı" else "kapatıldı (yetki korunuyor)")
+    }
+
+    private fun grantTargetPermissions(ctx: Context) {
         val dpm = dpm(ctx)
         val admin = admin(ctx)
+        val target = TargetApp.get(ctx) ?: return
         val requested: Set<String> = try {
             ctx.packageManager
-                .getPackageInfo(BuildConfig.UPU_APP_PACKAGE, PackageManager.GET_PERMISSIONS)
+                .getPackageInfo(target, PackageManager.GET_PERMISSIONS)
                 .requestedPermissions?.toSet() ?: emptySet()
         } catch (e: PackageManager.NameNotFoundException) {
-            Log.w(TAG, "upu.io yüklü değil, izin verme atlandı")
+            Log.w(TAG, "$target yüklü değil, izin verme atlandı")
             return
         }
         UPU_PERMISSIONS.filter { it in requested }.forEach { perm ->
             safe("grant $perm") {
                 val ok = dpm.setPermissionGrantState(
-                    admin, BuildConfig.UPU_APP_PACKAGE, perm,
+                    admin, target, perm,
                     DevicePolicyManager.PERMISSION_GRANT_STATE_GRANTED
                 )
                 if (!ok) Log.w(TAG, "İzin verilemedi (kurulumda elle verin): $perm")
@@ -195,6 +225,7 @@ object PolicyManager {
             safe("userControl") { dpm.setUserControlDisabledPackages(admin, emptyList()) }
         safe("stayOn") { dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, "0") }
         AdminState.clearAll(ctx)
+        TargetApp.clear(ctx)
         safe("clearDeviceOwner") { dpm.clearDeviceOwnerApp(ctx.packageName) }
         Log.i(TAG, "Kiosk tamamen kaldırıldı")
     }

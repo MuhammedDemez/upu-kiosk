@@ -27,13 +27,22 @@ android {
         applicationId = "io.upu.kiosk"
         minSdk = 28
         targetSdk = 36
-        versionCode = 1
-        versionName = "1.0.0"
+        versionCode = 2
+        versionName = "1.1.0"
         buildConfigField("String", "UPU_APP_PACKAGE", "\"$upuPkg\"")
         manifestPlaceholders["upuAppPackage"] = upuPkg
     }
 
     signingConfigs {
+        // TEST anahtarı: debug ve qa derlemeleri hep aynı anahtarla imzalanır, böylece
+        // güncellemeler eskisinin üstüne kurulur ve Device Owner yetkisi silinmez.
+        // SAHA/ÜRETİM için kullanmayın; release keystore.properties ile ayrı imzalanır.
+        create("test") {
+            storeFile = rootProject.file("keys/test-signing.jks")
+            storePassword = "upumdmtest"
+            keyAlias = "upu-mdm-test"
+            keyPassword = "upumdmtest"
+        }
         if (keystoreProps.isNotEmpty()) {
             create("release") {
                 storeFile = file(keystoreProps.getProperty("storeFile"))
@@ -47,6 +56,7 @@ android {
     buildTypes {
         debug {
             buildConfigField("boolean", "PRODUCTION", "false")
+            signingConfig = signingConfigs.getByName("test")
         }
         release {
             buildConfigField("boolean", "PRODUCTION", "true")
@@ -58,8 +68,7 @@ android {
             initWith(getByName("release"))
             buildConfigField("boolean", "PRODUCTION", "false")
             versionNameSuffix = "-qa"
-            signingConfig = if (keystoreProps.isNotEmpty()) signingConfigs.getByName("release")
-                            else signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.getByName("test")
             matchingFallbacks += listOf("release")
         }
     }

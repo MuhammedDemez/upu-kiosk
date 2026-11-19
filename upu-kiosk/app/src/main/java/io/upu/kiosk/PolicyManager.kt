@@ -74,7 +74,8 @@ object PolicyManager {
         val pkgs = lockPackages(ctx)
         val enabled = AdminState.isKioskEnabled(ctx)
 
-        // Kilit kapalıysa veya duraklatmadaysa izin listesi boş kalır (kilit kalkar).
+        // Kilit kapalıysa veya duraklatmadaysa tablet normal kullanılır: kilit kalkar,
+        // kiosk ana ekran olmaktan çıkar, bildirim paneli açılır.
         // Wi-Fi, sıfırlama vb. koruma kısıtlamaları her durumda uygulanır.
         val locked = enabled && !AdminState.isPaused(ctx)
         val lockList = if (locked) pkgs else emptyArray<String>()
@@ -82,22 +83,20 @@ object PolicyManager {
         safe("setLockTaskFeatures") {
             dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_SYSTEM_INFO)
         }
-        if (enabled) {
+        setHomeAliasEnabled(ctx, locked)
+        if (locked) {
             safe("persistentHome") {
                 val home = IntentFilter(Intent.ACTION_MAIN).apply {
                     addCategory(Intent.CATEGORY_HOME)
                     addCategory(Intent.CATEGORY_DEFAULT)
                 }
-                dpm.addPersistentPreferredActivity(
-                    admin, home, ComponentName(ctx, KioskActivity::class.java)
-                )
+                dpm.addPersistentPreferredActivity(admin, home, homeAlias(ctx))
             }
         } else {
-            // Kilit kapalı: tabletin normal ana ekranı kullanılır.
             safe("clearHome") { dpm.clearPackagePersistentPreferredActivities(admin, ctx.packageName) }
         }
-        safe("setKeyguardDisabled") { dpm.setKeyguardDisabled(admin, enabled) }
-        safe("setStatusBarDisabled") { dpm.setStatusBarDisabled(admin, enabled) }
+        safe("setKeyguardDisabled") { dpm.setKeyguardDisabled(admin, locked) }
+        safe("setStatusBarDisabled") { dpm.setStatusBarDisabled(admin, locked) }
 
         val r = BASE_RESTRICTIONS.toMutableList()
         if (Build.VERSION.SDK_INT >= 33) r += UserManager.DISALLOW_SHARING_ADMIN_CONFIGURED_WIFI
@@ -116,8 +115,20 @@ object PolicyManager {
         grantTargetPermissions(ctx)
 
         safe("stayOnWhilePlugged") {
-            dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, if (enabled) "7" else "0")
+            dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, if (locked) "7" else "0")
         }
+    }
+
+    private fun homeAlias(ctx: Context) = ComponentName(ctx.packageName, "${ctx.packageName}.KioskHome")
+
+    /** Kiosk'un ana ekran (HOME) kaydını açar/kapatır. Kapalıyken tabletin kendi ana ekranı kullanılır. */
+    private fun setHomeAliasEnabled(ctx: Context, on: Boolean) = safe("homeAlias $on") {
+        ctx.packageManager.setComponentEnabledSetting(
+            homeAlias(ctx),
+            if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
+            else android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
+            android.content.pm.PackageManager.DONT_KILL_APP,
+        )
     }
 
     /** Kilitlenecek uygulamayı değiştirir; eski uygulamanın kaldırma engelini kaldırır. */
@@ -164,11 +175,11 @@ object PolicyManager {
 
     // ---------- Yönetici işlemleri ----------
 
-    /** Kilidi [minutes] dakika kaldırır. Wi-Fi ve diğer kısıtlamalar kalkmaz. */
+    /** Kilidi [minutes] dakika kaldırır; tablet normal kullanılır. Wi-Fi vb. kısıtlamalar kalkmaz. */
     fun pauseLock(ctx: Context, minutes: Int) {
         val until = System.currentTimeMillis() + minutes * 60_000L
         AdminState.setPausedUntil(ctx, until)
-        safe("pause") { dpm(ctx).setLockTaskPackages(admin(ctx), emptyArray<String>()) }
+        applyAll(ctx)  // kilit kalkar, tabletin kendi ana ekranı ve bildirim paneli açılır
         scheduleRestore(ctx, ACTION_PAUSE_END, until, 1)
         Log.i(TAG, "Kiosk $minutes dk duraklatıldı")
     }
@@ -218,6 +229,7 @@ object PolicyManager {
             (if (Build.VERSION.SDK_INT >= 33) listOf(UserManager.DISALLOW_SHARING_ADMIN_CONFIGURED_WIFI) else emptyList())
         all.forEach { safe("clear $it") { dpm.clearUserRestriction(admin, it) } }
         safe("clearHome") { dpm.clearPackagePersistentPreferredActivities(admin, ctx.packageName) }
+        setHomeAliasEnabled(ctx, false)  // tabletin kendi ana ekranı geri gelsin
         safe("keyguard") { dpm.setKeyguardDisabled(admin, false) }
         safe("statusBar") { dpm.setStatusBarDisabled(admin, false) }
         pkgs.forEach { pkg -> safe("unblock $pkg") { dpm.setUninstallBlocked(admin, pkg, false) } }

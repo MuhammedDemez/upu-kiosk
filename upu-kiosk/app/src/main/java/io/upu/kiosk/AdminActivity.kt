@@ -124,6 +124,22 @@ class AdminActivity : ComponentActivity() {
     }
 
     private fun go(s: Screen) { message = ""; screen = s }
+
+    /** Kilit kapalı/duraklatılmış: tabletin kendi ana ekranına git. */
+    private fun goHomeScreen() {
+        finishAffinity()
+        try {
+            startActivity(Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) { /* ana ekran yoksa sorun değil */ }
+    }
+
+    /** Kilit açıldı: kiosk ekranını aç, o da kilitleyip uygulamayı başlatır. */
+    private fun openKiosk() {
+        startActivity(Intent(this, KioskActivity::class.java)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TASK))
+        finish()
+    }
     private fun toast(t: String) = Toast.makeText(this, t, Toast.LENGTH_SHORT).show()
 
     // ---------------- PIN ----------------
@@ -220,14 +236,14 @@ class AdminActivity : ComponentActivity() {
         if (enabled) {
             MenuButton("Kiosk kilidini kapat") {
                 PolicyManager.setKioskEnabled(ctx, false)
-                toast("Kiosk kilidi kapatıldı. Yönetici yetkisi korunuyor.")
-                finishAffinity()  // tablet normal ana ekrana döner
+                toast("Kiosk kilidi kapatıldı. Tablet normal kullanılabilir.")
+                goHomeScreen()
             }
         } else {
             MenuButton("Kiosk kilidini aç") {
                 PolicyManager.setKioskEnabled(ctx, true)
                 toast("Kiosk kilidi açıldı")
-                finish()  // KioskActivity öne gelir ve kilitler
+                openKiosk()
             }
         }
         if (target != null) {
@@ -242,16 +258,13 @@ class AdminActivity : ComponentActivity() {
             if (!paused) {
                 MenuButton("Kiosk'u 15 dk duraklat") {
                     PolicyManager.pauseLock(ctx, 15)
-                    toast("Kiosk 15 dk duraklatıldı")
-                    tick++
+                    toast("Kiosk 15 dk duraklatıldı. Süre dolunca kilit geri gelir.")
+                    goHomeScreen()
                 }
             } else {
                 MenuButton("Duraklatmayı şimdi bitir") {
                     PolicyManager.endPauseNow(ctx)
-                    finish() // KioskActivity öne gelir ve kilidi yeniden başlatır
-                }
-                MenuButton("Ayarları aç (duraklatmada)") {
-                    startActivity(Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+                    openKiosk()
                 }
             }
         }
@@ -273,7 +286,7 @@ class AdminActivity : ComponentActivity() {
         MenuButton("PIN değiştir") { go(Screen.CHANGE_PIN) }
 
         SectionLabel("TEHLİKELİ")
-        MenuButton("upu-mdm'yi tamamen kaldır", danger = true) { go(Screen.REMOVE_1) }
+        MenuButton("upu-kiosk'u tamamen kaldır", danger = true) { go(Screen.REMOVE_1) }
         OutlinedButton(onClick = { finish() }) { Text("Kapat") }
     }
 
@@ -403,7 +416,7 @@ class AdminActivity : ComponentActivity() {
             "Model" to "${Build.MANUFACTURER} ${Build.MODEL}",
             "Android" to "${Build.VERSION.RELEASE} (API ${Build.VERSION.SDK_INT})",
             "Seri no" to serial,
-            "upu-mdm" to ver(packageName) + if (BuildConfig.PRODUCTION) " · release" else " · debug",
+            "upu-kiosk" to ver(packageName) + if (BuildConfig.PRODUCTION) " · release" else " · debug",
             "Kilitli uygulama" to (TargetApp.get(ctx)?.let { "${TargetApp.label(ctx, it)} · $it · ${ver(it)}" } ?: "seçilmedi"),
             "Kiosk kilidi" to if (AdminState.isKioskEnabled(ctx)) "açık" else "kapalı",
             "Device Owner" to if (PolicyManager.isDeviceOwner(ctx)) "evet" else "HAYIR",
@@ -426,7 +439,7 @@ class AdminActivity : ComponentActivity() {
 
     @Composable
     private fun RemoveStep1() {
-        Title("upu-mdm'yi tamamen kaldır")
+        Title("upu-kiosk'u tamamen kaldır")
         Text(
             "Tüm kısıtlamalar kalkar ve yönetici yetkisi SİLİNİR. Tekrar kurmak için bilgisayardan " +
                 "(ADB) veya QR ile kurulum gerekir.\n\nSadece kilidi kapatmak istiyorsanız bunun yerine " +
@@ -459,7 +472,7 @@ class AdminActivity : ComponentActivity() {
                         PolicyManager.removeKiosk(this@AdminActivity)
                         Toast.makeText(
                             this@AdminActivity,
-                            "upu-mdm kaldırıldı. Uygulamalar artık normal şekilde silinebilir.",
+                            "upu-kiosk kaldırıldı. Uygulamalar artık normal şekilde silinebilir.",
                             Toast.LENGTH_LONG,
                         ).show()
                         finishAffinity()

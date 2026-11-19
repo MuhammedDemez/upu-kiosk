@@ -1,4 +1,34 @@
-# upu-mdm — Kiosk / Cihaz Yönetimi (v1.1)
+# upu-kiosk — Kiosk / Cihaz Yönetimi (v1.2)
+
+## v1.2'de yeni
+- **Ad:** Uygulamanın adı `upu-kiosk` (ana ekranda ve kiosk ekranında).
+- **Kilidi kapat gerçekten serbest bırakır:** Kilit kapatılınca kiosk ana ekran olmaktan çıkar,
+  tabletin kendi ana ekranı, bildirim paneli ve diğer uygulamalar kullanılabilir. Yönetici yetkisi
+  korunur; tekrar kilitlemek için *upu-kiosk* → *Yönetici menüsü* → PIN → *Kiosk kilidini aç*.
+- **Duraklatma = 15 dk serbest kullanım:** Süre dolunca (veya tablet yeniden başlayınca) kilit
+  kendiliğinden geri gelir.
+- Koruma kısıtlamaları (Wi-Fi değiştirme, fabrika sıfırlama, USB dosya aktarımı, bilinmeyen
+  kaynaktan kurulum) kilit kapalıyken de devam eder.
+
+## Fabrikaya göndermeden önce
+1. Tablet, `app-debug.apk` ile kurulu olmalı (ADB açık kalır, gerektiğinde uzaktan kurtarılabilir).
+2. Kilitlenecek uygulamayı seçin, PIN'i belirleyin. **PIN'i ve tablet seri numarasını not edin.**
+3. Pil: Ayarlar → Pil → Uygulama başlatma → upu-kiosk ve kilitli uygulama için *Manuel yönet* (Honor).
+4. Fabrika Wi-Fi'ını tanımlayın (yönetici menüsü). Wi-Fi ayarları operatöre kapalıdır.
+5. Tableti yeniden başlatın: kilit ekranı gelmeden kilitli uygulama açılmalı.
+6. Kilitli uygulamanın uygulama içi güncellemesi varsa: bilinmeyen kaynaktan kurulum kapalı olduğu
+   için **uygulama kendini güncelleyemez**. Güncellemeyi ADB ile yapın: `adb install -r <apk>`.
+
+### PIN unutulursa (yalnızca debug sürüm, bilgisayar + kablo gerekir)
+```
+adb shell run-as io.upu.kiosk rm shared_prefs/kiosk_admin.xml
+adb reboot
+```
+Tablet açılınca yeni PIN istenir. (Kilit ayarı da varsayılana, yani *açık* duruma döner.)
+
+---
+
+# Önceki sürüm notları (v1.1)
 
 ## v1.1'de yeni
 - **Ad ve ikon:** Uygulama adı `upu-mdm`, upu logosu ikon olarak.
@@ -10,7 +40,7 @@
   *Kiosk kilidini aç*. (Kilit kapalıyken de Wi-Fi ayarları ve fabrika sıfırlama kapalı kalır.)
   Kilidi kapattıktan sonra Android "ana ekran uygulaması seçin" diye sorabilir: tabletin kendi
   ana ekranını seçip **Her zaman** deyin.
-- **upu-mdm'yi tamamen kaldır:** Yalnızca cihaz iadesi/sıfırlama içindir; yetkiyi siler, tekrar
+- **upu-kiosk'u tamamen kaldır:** Yalnızca cihaz iadesi/sıfırlama içindir; yetkiyi siler, tekrar
   kurulum için ADB veya QR gerekir.
 - **Sabit test imzası:** `debug` ve `qa` derlemeleri `keys/test-signing.jks` ile imzalanır. Böylece
   yeni sürüm eskisinin üstüne kurulur ve yönetici yetkisi korunur:

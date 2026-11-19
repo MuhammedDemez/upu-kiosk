@@ -84,11 +84,23 @@
             android:screenOrientation="unspecified">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.HOME" />
-                <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Ana ekran (HOME) kaydı ayrı tutulur: kilit kapalı/duraklatılmışken bu alias
+             devre dışı bırakılır, böylece tabletin kendi ana ekranı kullanılır. -->
+        <activity-alias
+            android:name=".KioskHome"
+            android:enabled="true"
+            android:exported="true"
+            android:targetActivity=".KioskActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.HOME" />
+                <category android:name="android.intent.category.DEFAULT" />
+            </intent-filter>
+        </activity-alias>
 
         <activity
             android:name=".AdminActivity"

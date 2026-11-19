@@ -33,6 +33,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.res.painterResource
+import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -103,7 +104,8 @@ class KioskActivity : ComponentActivity() {
 
         if (AdminState.isPaused(this)) {
             val min = (AdminState.pausedRemainingMs(this) / 60_000L) + 1
-            status = "Kiosk bakım için duraklatıldı (~$min dk)"
+            lockOff = true
+            status = "Kiosk duraklatıldı (~$min dk). Tablet normal kullanılabilir;\nsüre dolunca kilit kendiliğinden geri gelir."
             countdown = null
             return
         }
@@ -233,7 +235,7 @@ private fun KioskScreen(
                 contentDescription = "upu",
                 modifier = Modifier.size(96.dp),
             )
-            Text("upu-mdm", color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
+            Text(stringResource(R.string.app_name), color = Color.White, fontSize = 40.sp, fontWeight = FontWeight.Bold)
             if (targetLabel.isNotEmpty() && !lockOff) {
                 Text("Kilitli uygulama: $targetLabel", color = Color(0xFF8B95A1), fontSize = 18.sp)
             }

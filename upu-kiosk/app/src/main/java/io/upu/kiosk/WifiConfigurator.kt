@@ -17,6 +17,18 @@ object WifiConfigurator {
 
     enum class Security { WPA2, WPA3 }
 
+    /** Wi-Fi üzerinden bağlantı kurulana kadar bekler (en fazla [timeoutMs]). Arka planda çağırın. */
+    fun waitForWifi(ctx: Context, timeoutMs: Long = 20_000): Boolean {
+        val cm = ctx.getSystemService(android.net.ConnectivityManager::class.java)
+        val end = System.currentTimeMillis() + timeoutMs
+        while (System.currentTimeMillis() < end) {
+            val caps = cm.getNetworkCapabilities(cm.activeNetwork)
+            if (caps?.hasTransport(android.net.NetworkCapabilities.TRANSPORT_WIFI) == true) return true
+            Thread.sleep(1000)
+        }
+        return false
+    }
+
     @Suppress("DEPRECATION")
     fun addFactoryWifi(ctx: Context, ssid: String, password: String, security: Security): Boolean {
         val dpm = ctx.getSystemService(DevicePolicyManager::class.java)
@@ -54,7 +66,10 @@ object WifiConfigurator {
             Log.e(TAG, "Wi-Fi tanımlama hatası: ${e.javaClass.simpleName}")
             return false
         } finally {
-            dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI)
+            // Yasak yalnızca kiosk kilitliyken geri konur (kilit kapalıyken Wi-Fi serbest).
+            if (AdminState.isKioskEnabled(ctx) && !AdminState.isPaused(ctx)) {
+                dpm.addUserRestriction(admin, UserManager.DISALLOW_CONFIG_WIFI)
+            }
         }
     }
 }

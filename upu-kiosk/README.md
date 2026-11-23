@@ -1,4 +1,31 @@
-# upu-kiosk — Kiosk / Cihaz Yönetimi (v1.2)
+# upu-kiosk — Kiosk / Cihaz Yönetimi (v1.3.1)
+
+## v1.3.1
+- Kiosk kilidi **kapalı / duraklatılmış** iken Wi-Fi, mobil ağ, hesap ekleme, APK kurma ve USB dosya
+  aktarımı serbest; tablet normal kullanılır. Kilit açılınca yasaklar geri gelir.
+- Fabrika sıfırlama, güvenli mod ve yeni kullanıcı ekleme yasakları her durumda kalır.
+- "Wi-Fi ağını tanımla" artık bağlantının kurulup kurulmadığını söyler.
+
+
+## v1.3: Bilgisayarsız kurulum
+APK'ya tablette dokunarak kurulur. **`qa/app-qa.apk`** kullanın (`debug` APK dokunarak kurulamaz).
+
+**Hafif kiosk (hemen):** Kurulunca PIN ve uygulama seçilir; upu-kiosk ana ekran olur, seçili
+uygulamayı açar, kapanınca yeniden açar. Android'in *uygulama sabitleme* özelliği + ekran kilidi
+PIN'i ile operatör uygulamadan çıkamaz. Yönetici menüsü > *Hafif kiosk ayarları* adım adım anlatır.
+Bu modda Wi-Fi / fabrika sıfırlama koruması yoktur.
+
+**Tam kilit (bilgisayarsız):** Yönetici menüsü > *Tam kilit kurulumu*.
+Gerekenler: Android 11+, Wi-Fi, **Shizuku** uygulaması (APK: github.com/RikkaApps/Shizuku/releases).
+1. Tablette bütün hesapları kaldırın.
+2. Shizuku'yu kurun. Geliştirici seçenekleri > Kablosuz hata ayıklama AÇIK.
+3. Shizuku > Kablosuz hata ayıklama ile başlat > Eşleştirme kodunu girin > Başlat.
+4. upu-kiosk > Yönetici menüsü > Tam kilit kurulumu > *İzin iste* > *Kurulumu tamamla*.
+Bitince tam kilit (v1.2'deki her şey) devreye girer; Shizuku silinebilir, kablosuz hata ayıklama kapatılabilir.
+
+---
+
+# v1.2 notları
 
 ## v1.2'de yeni
 - **Ad:** Uygulamanın adı `upu-kiosk` (ana ekranda ve kiosk ekranında).

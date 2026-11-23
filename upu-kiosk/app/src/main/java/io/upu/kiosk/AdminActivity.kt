@@ -2,6 +2,9 @@ package io.upu.kiosk
 
 import android.annotation.SuppressLint
 import android.app.ActivityManager
+import android.app.KeyguardManager
+import android.app.admin.DevicePolicyManager
+import android.app.role.RoleManager
 import android.content.Intent
 import android.content.pm.PackageManager
 import android.net.ConnectivityManager
@@ -54,26 +57,38 @@ import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import java.net.Inet4Address
+import rikka.shizuku.Shizuku
 
 /** PIN korumalı yönetici menüsü (Bölüm 4.7). */
 class AdminActivity : ComponentActivity() {
 
-    private enum class Screen { SET_PIN, ENTER_PIN, MENU, PICK_APP, WIFI, INFO, CHANGE_PIN, REMOVE_1, REMOVE_2 }
+    private enum class Screen { SET_PIN, ENTER_PIN, MENU, PICK_APP, WIFI, INFO, CHANGE_PIN, REMOVE_1, REMOVE_2, FULL_SETUP, SOFT_GUIDE }
 
     private var screen by mutableStateOf(Screen.ENTER_PIN)
     private var message by mutableStateOf("")
     /** Menüdeki durum (duraklatma vb.) değişince yeniden çizmek için. */
     private var tick by mutableStateOf(0)
+    private var setupRunning by mutableStateOf(false)
+
+    private val shizukuPermListener =
+        Shizuku.OnRequestPermissionResultListener { _, _ -> runOnUiThread { tick++ } }
+    private val shizukuBinderListener =
+        Shizuku.OnBinderReceivedListener { runOnUiThread { tick++ } }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         screen = if (AdminState.hasPin(this)) Screen.ENTER_PIN else Screen.SET_PIN
+        try {
+            Shizuku.addRequestPermissionResultListener(shizukuPermListener)
+            Shizuku.addBinderReceivedListenerSticky(shizukuBinderListener)
+        } catch (e: Throwable) { /* Shizuku yoksa sorun değil */ }
 
         onBackPressedDispatcher.addCallback(this, object : OnBackPressedCallback(true) {
             override fun handleOnBackPressed() {
                 when (screen) {
                     Screen.SET_PIN -> Unit // PIN belirlenmeden çıkılamaz
-                    Screen.PICK_APP, Screen.WIFI, Screen.INFO, Screen.CHANGE_PIN, Screen.REMOVE_1, Screen.REMOVE_2 -> go(Screen.MENU)
+                    Screen.PICK_APP, Screen.WIFI, Screen.INFO, Screen.CHANGE_PIN, Screen.REMOVE_1, Screen.REMOVE_2,
+                    Screen.FULL_SETUP, Screen.SOFT_GUIDE -> go(Screen.MENU)
                     else -> finish()
                 }
             }
@@ -108,6 +123,8 @@ class AdminActivity : ComponentActivity() {
                         }
                         Screen.REMOVE_1 -> RemoveStep1()
                         Screen.REMOVE_2 -> RemoveStep2()
+                        Screen.FULL_SETUP -> FullSetup()
+                        Screen.SOFT_GUIDE -> SoftGuide()
                     }
                     if (message.isNotEmpty()) {
                         Text(message, color = Color(0xFFFFC857), fontSize = 18.sp)
@@ -117,10 +134,34 @@ class AdminActivity : ComponentActivity() {
         }
     }
 
-    /** Menü açık bırakılmasın: ekran terk edilince kapanır, tekrar PIN gerekir. */
+    override fun onResume() {
+        super.onResume()
+        tick++  // Ayarlar / Shizuku'dan dönünce durumları yenile
+    }
+
+    /**
+     * Menü açık bırakılmasın: ekran terk edilince kapanır, tekrar PIN gerekir.
+     * Kurulum rehberlerinde ise Ayarlar'a / Shizuku'ya gidip gelineceği için açık kalır.
+     */
     override fun onStop() {
         super.onStop()
-        if (screen != Screen.SET_PIN && !isChangingConfigurations) finish()
+        val keepOpen = screen == Screen.SET_PIN || screen == Screen.FULL_SETUP || screen == Screen.SOFT_GUIDE
+        if (!keepOpen && !isChangingConfigurations) finish()
+    }
+
+    override fun onDestroy() {
+        try {
+            Shizuku.removeRequestPermissionResultListener(shizukuPermListener)
+            Shizuku.removeBinderReceivedListener(shizukuBinderListener)
+        } catch (e: Throwable) { }
+        super.onDestroy()
+    }
+
+    @Deprecated("startActivityForResult sonucu için")
+    @Suppress("DEPRECATION")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        tick++
     }
 
     private fun go(s: Screen) { message = ""; screen = s }
@@ -225,6 +266,10 @@ class AdminActivity : ComponentActivity() {
         val enabled = AdminState.isKioskEnabled(ctx)
         val target = TargetApp.get(ctx)
         Title("Yönetici menüsü")
+        if (!PolicyManager.isDeviceOwner(ctx)) {
+            SoftMenu(target)
+            return
+        }
         Text(
             "Kilit: " + (if (!enabled) "KAPALI" else if (paused) "duraklatıldı" else "açık") +
                 "  ·  Uygulama: " + TargetApp.label(ctx, target),
@@ -288,6 +333,234 @@ class AdminActivity : ComponentActivity() {
         SectionLabel("TEHLİKELİ")
         MenuButton("upu-kiosk'u tamamen kaldır", danger = true) { go(Screen.REMOVE_1) }
         OutlinedButton(onClick = { finish() }) { Text("Kapat") }
+    }
+
+    // ---------------- Hafif kiosk (Device Owner yokken) ----------------
+
+    @Composable
+    private fun SoftMenu(target: String?) {
+        val ctx = this@AdminActivity
+        Text(
+            "Mod: HAFİF KİOSK (tam kilit kurulu değil)  ·  Uygulama: " + TargetApp.label(ctx, target),
+            color = Color(0xFFFFC857), fontSize = 16.sp,
+        )
+        SectionLabel("TAM KİLİT")
+        MenuButton("Tam kilit kurulumu (bilgisayarsız)") { go(Screen.FULL_SETUP) }
+        SectionLabel("HAFİF KİOSK")
+        MenuButton("Kilitlenecek uygulamayı seç") { go(Screen.PICK_APP) }
+        MenuButton("Hafif kiosk ayarları (ana ekran, sabitleme)") { go(Screen.SOFT_GUIDE) }
+        if (target != null) {
+            MenuButton("Uygulamayı başlat") {
+                if (UpuLauncher.launch(ctx, clearTask = true)) finish()
+                else message = "Uygulama başlatılamadı"
+            }
+        }
+        SectionLabel("CİHAZ")
+        MenuButton("Cihaz bilgisi") { go(Screen.INFO) }
+        MenuButton("PIN değiştir") { go(Screen.CHANGE_PIN) }
+        OutlinedButton(onClick = { finish() }) { Text("Kapat") }
+    }
+
+    @Composable
+    private fun StepCard(
+        no: Int,
+        title: String,
+        done: Boolean?,
+        body: String,
+        actions: @Composable () -> Unit = {},
+    ) {
+        Column(
+            Modifier
+                .widthIn(max = 640.dp).fillMaxWidth()
+                .background(Color(0xFF161B22), RoundedCornerShape(12.dp))
+                .padding(16.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            val mark = when (done) { true -> "✓"; false -> "○"; null -> "•" }
+            val markColor = when (done) { true -> Color(0xFF6BD48A); else -> Color(0xFF8B95A1) }
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text("$mark ", color = markColor, fontSize = 22.sp, fontWeight = FontWeight.Bold)
+                Text("$no. $title", color = Color.White, fontSize = 19.sp, fontWeight = FontWeight.Bold)
+            }
+            Text(body, color = Color(0xFFB8C1CC), fontSize = 15.sp)
+            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) { actions() }
+        }
+    }
+
+    private fun openSafely(intent: Intent, fallback: Intent? = null) {
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+        try { startActivity(intent) } catch (e: Exception) {
+            if (fallback != null) try {
+                startActivity(fallback.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+            } catch (e2: Exception) { message = "Ayar ekranı açılamadı" }
+            else message = "Ayar ekranı açılamadı"
+        }
+    }
+
+    @Composable
+    private fun FullSetup() {
+        val ctx = this@AdminActivity
+        @Suppress("UNUSED_VARIABLE") val t = tick
+        val st = ShizukuSetup.state(ctx)
+        val isOwner = PolicyManager.isDeviceOwner(ctx)
+        Title("Tam kilit kurulumu")
+        Text(
+            "Bilgisayar gerekmez. Tablet Wi-Fi'a bağlı olmalı (Android 11 ve üzeri). " +
+                "Bir kez yapılır; sonra Shizuku'yu silebilirsiniz.",
+            color = Color.Gray, fontSize = 15.sp, modifier = Modifier.widthIn(max = 640.dp),
+        )
+        if (isOwner) {
+            Text("✓ Tam kilit kurulu.", color = Color(0xFF6BD48A), fontSize = 20.sp)
+            MenuButton("Kiosk'u başlat") { openKiosk() }
+            return
+        }
+        StepCard(
+            1, "Hesapları kaldırın", null,
+            "Ayarlar > Hesaplar bölümündeki BÜTÜN hesapları kaldırın (Google, Samsung, HONOR ID). " +
+                "Güvenli Klasör / Uygulama İkizi varsa kapatın. Google Meet'in hesabı kurulumda kendiliğinden temizlenir.",
+        ) {
+            OutlinedButton(onClick = {
+                openSafely(Intent(Settings.ACTION_SYNC_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            }) { Text("Hesap ayarlarını aç") }
+        }
+        StepCard(
+            2, "Shizuku'yu yükleyin", st != ShizukuSetup.State.NOT_INSTALLED,
+            "upu.io'dan gelen Shizuku APK dosyasına dokunup kurun.",
+        )
+        StepCard(
+            3, "Shizuku'yu başlatın",
+            st == ShizukuSetup.State.NO_PERMISSION || st == ShizukuSetup.State.READY,
+            "a) Geliştirici seçenekleri > \"Kablosuz hata ayıklama\"yı AÇIN.\n" +
+                "b) Shizuku'yu açın > \"Kablosuz hata ayıklama ile başlat\" > \"Eşleştirme\".\n" +
+                "c) Geliştirici seçenekleri > Kablosuz hata ayıklama > \"Eşleştirme kodu ile cihaz eşle\"; " +
+                "çıkan 6 haneli kodu Shizuku bildirimine yazın.\n" +
+                "d) Shizuku'da \"Başlat\"a basın, sonra buraya dönün.",
+        ) {
+            OutlinedButton(onClick = {
+                openSafely(Intent(Settings.ACTION_APPLICATION_DEVELOPMENT_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            }) { Text("Geliştirici seçenekleri") }
+            OutlinedButton(onClick = {
+                if (!ShizukuSetup.openShizukuApp(ctx)) message = "Shizuku yüklü değil"
+            }) { Text("Shizuku'yu aç") }
+        }
+        StepCard(
+            4, "upu-kiosk'a izin verin", st == ShizukuSetup.State.READY,
+            "Butona basın ve Shizuku'nun sorduğu izne \"Her zaman izin ver\" deyin.",
+        ) {
+            OutlinedButton(
+                onClick = { ShizukuSetup.requestPermission() },
+                enabled = st == ShizukuSetup.State.NO_PERMISSION,
+            ) { Text("İzin iste") }
+        }
+        StepCard(
+            5, "Kurulumu tamamla", false,
+            "upu-kiosk tabletin yöneticisi yapılır ve tam kilit açılır.",
+        ) {
+            Button(
+                onClick = {
+                    setupRunning = true
+                    message = "Kuruluyor, lütfen bekleyin…"
+                    Thread {
+                        val r = ShizukuSetup.becomeDeviceOwner(applicationContext)
+                        runOnUiThread {
+                            setupRunning = false
+                            message = r.message
+                            tick++
+                            if (r.ok) {
+                                toast(r.message)
+                                openKiosk()
+                            }
+                        }
+                    }.start()
+                },
+                enabled = st == ShizukuSetup.State.READY && !setupRunning,
+            ) { Text(if (setupRunning) "Kuruluyor…" else "Kurulumu tamamla") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { tick++ }) { Text("Durumu yenile") }
+            OutlinedButton(onClick = { go(Screen.MENU) }) { Text("Geri") }
+        }
+    }
+
+    private fun isDefaultHome(): Boolean {
+        if (Build.VERSION.SDK_INT >= 29) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME)) return rm.isRoleHeld(RoleManager.ROLE_HOME)
+        }
+        val ri = packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME), PackageManager.MATCH_DEFAULT_ONLY
+        )
+        return ri?.activityInfo?.packageName == packageName
+    }
+
+    @Suppress("DEPRECATION")
+    private fun requestHomeRole() {
+        PolicyManager.setHomeAliasEnabled(this, true)
+        if (Build.VERSION.SDK_INT >= 29) {
+            val rm = getSystemService(RoleManager::class.java)
+            if (rm != null && rm.isRoleAvailable(RoleManager.ROLE_HOME) && !rm.isRoleHeld(RoleManager.ROLE_HOME)) {
+                try {
+                    startActivityForResult(rm.createRequestRoleIntent(RoleManager.ROLE_HOME), 77)
+                    return
+                } catch (e: Exception) { /* ayar ekranına düş */ }
+            }
+        }
+        openSafely(Intent(Settings.ACTION_HOME_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+    }
+
+    @Composable
+    private fun SoftGuide() {
+        val ctx = this@AdminActivity
+        @Suppress("UNUSED_VARIABLE") val t = tick
+        val isHome = isDefaultHome()
+        val secure = getSystemService(KeyguardManager::class.java)?.isDeviceSecure == true
+        val target = TargetApp.get(ctx)
+        Title("Hafif kiosk ayarları")
+        Text(
+            "Tam kilit kurulmadan uygulamayı ekranda tutmak için Android'in kendi özellikleri kullanılır. " +
+                "Wi-Fi değiştirme ve fabrika sıfırlama koruması bu modda YOKTUR; tam koruma için \"Tam kilit kurulumu\"nu kullanın.",
+            color = Color.Gray, fontSize = 15.sp, modifier = Modifier.widthIn(max = 640.dp),
+        )
+        StepCard(
+            1, "upu-kiosk'u ana ekran yapın", isHome,
+            "Tablet açılınca veya uygulama kapanınca upu-kiosk gelir ve seçili uygulamayı yeniden açar. " +
+                "Sorulursa upu-kiosk'u seçip \"Varsayılan olarak ayarla / Her zaman\" deyin.",
+        ) {
+            OutlinedButton(onClick = { requestHomeRole() }) { Text("Ana ekran yap") }
+        }
+        StepCard(
+            2, "Ekran kilidi PIN'i belirleyin", secure,
+            "Sabitlenmiş uygulamadan çıkmak için bu PIN istenecek. Operatörle paylaşmayın, not alın.",
+        ) {
+            OutlinedButton(onClick = {
+                openSafely(Intent(DevicePolicyManager.ACTION_SET_NEW_PASSWORD), Intent(Settings.ACTION_SECURITY_SETTINGS))
+            }) { Text("Ekran kilidi ayarla") }
+        }
+        StepCard(
+            3, "Uygulama sabitlemeyi açın", null,
+            "Samsung: Ayarlar > Güvenlik ve gizlilik > Diğer güvenlik ayarları > \"Uygulamayı sabitle\" AÇIK, " +
+                "içinde \"Sabitlemeyi kaldırmadan önce kilit ekranı türünü sor\" AÇIK.\n" +
+                "Honor: Ayarlar > Güvenlik > Diğer ayarlar > \"Ekran sabitleme\" AÇIK.",
+        ) {
+            OutlinedButton(onClick = {
+                openSafely(Intent(Settings.ACTION_SECURITY_SETTINGS), Intent(Settings.ACTION_SETTINGS))
+            }) { Text("Güvenlik ayarlarını aç") }
+        }
+        StepCard(
+            4, "Uygulamayı sabitleyin", null,
+            "Uygulama açıkken \"Son uygulamalar\" tuşuna basın (ya da alttan yukarı kaydırıp bekleyin), " +
+                "uygulama kartının üstündeki simgeye dokunun ve \"Bu uygulamayı sabitle\"yi seçin. " +
+                "Tablet yeniden başlarsa bu adımı tekrarlayın.",
+        ) {
+            OutlinedButton(
+                onClick = { if (UpuLauncher.launch(ctx, clearTask = true)) finish() else message = "Önce uygulama seçin" },
+                enabled = target != null,
+            ) { Text("Uygulamayı aç") }
+        }
+        Row(horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+            OutlinedButton(onClick = { tick++ }) { Text("Durumu yenile") }
+            OutlinedButton(onClick = { go(Screen.MENU) }) { Text("Geri") }
+        }
     }
 
     // ---------------- Uygulama seçimi ----------------
@@ -380,7 +653,19 @@ class AdminActivity : ComponentActivity() {
                 } else {
                     val ok = WifiConfigurator.addFactoryWifi(this@AdminActivity, ssid.trim(), password, sec)
                     password = "" // bellekten at
-                    message = if (ok) "Wi-Fi ağı tanımlandı" else "Wi-Fi tanımlanamadı (logcat: UpuKiosk)"
+                    if (!ok) {
+                        message = "Wi-Fi tanımlanamadı (logcat: UpuKiosk)"
+                    } else {
+                        message = "Ağ kaydedildi, bağlanılıyor…"
+                        Thread {
+                            val connected = WifiConfigurator.waitForWifi(applicationContext)
+                            runOnUiThread {
+                                message = if (connected) "✓ Wi-Fi'a bağlandı."
+                                else "Ağ kaydedildi ama 20 sn içinde bağlanamadı. Ağ adını (büyük/küçük harf), " +
+                                    "şifreyi ve güvenlik türünü (çoğu ağ için WPA2) kontrol edip tekrar deneyin."
+                            }
+                        }.start()
+                    }
                 }
             }) { Text("Kaydet") }
             OutlinedButton(onClick = { password = ""; go(Screen.MENU) }) { Text("Geri") }

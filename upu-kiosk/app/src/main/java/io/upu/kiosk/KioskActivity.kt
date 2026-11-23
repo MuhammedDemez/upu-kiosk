@@ -23,6 +23,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
@@ -54,6 +55,8 @@ class KioskActivity : ComponentActivity() {
     private var status by mutableStateOf("")
     private var targetLabel by mutableStateOf("")
     private var lockOff by mutableStateOf(false)
+    /** Device Owner yok: hafif kiosk (kilit yok; ana ekran + otomatik açma + Android sabitleme). */
+    private var softMode by mutableStateOf(false)
     private var countdown by mutableStateOf<Int?>(null)
     private var countdownJob: Job? = null
     private val cornerTaps = ArrayDeque<Long>()
@@ -74,6 +77,7 @@ class KioskActivity : ComponentActivity() {
                 countdown = countdown,
                 targetLabel = targetLabel,
                 lockOff = lockOff,
+                softMode = softMode,
                 onStartNow = { startUpuNow() },
                 onCornerTap = { onCornerTap() },
                 onOpenAdmin = { startActivity(Intent(this, AdminActivity::class.java)) },
@@ -84,9 +88,9 @@ class KioskActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         lockOff = false
+        softMode = false
         if (!dpm.isDeviceOwnerApp(packageName)) {
-            status = "Cihaz sahibi değil – kurulum gerekli"
-            countdown = null
+            resumeSoftMode()
             return
         }
         PolicyManager.applyAll(this)
@@ -140,6 +144,34 @@ class KioskActivity : ComponentActivity() {
 
         status = ""
         startCountdown(if (firstLaunchSinceBoot) 2 else 10)
+    }
+
+    /**
+     * Hafif kiosk: tam kilit (Device Owner) kurulmamışken. Kilitleyemez ama ana ekran olur,
+     * seçili uygulamayı açar ve kapanınca yeniden açar. Android'in "uygulama sabitleme"
+     * özelliğiyle birlikte kullanılır. Tam kilide geçiş: Yönetici menüsü > Tam kilit kurulumu.
+     */
+    private fun resumeSoftMode() {
+        softMode = true
+        val target = TargetApp.get(this)
+        targetLabel = if (target != null) TargetApp.label(this, target) else ""
+        if (!AdminState.hasPin(this)) {
+            status = "İlk kurulum: yönetici PIN'ini belirleyin"
+            startActivity(Intent(this, AdminActivity::class.java))
+            return
+        }
+        if (target == null) {
+            status = "Hafif kiosk modu.\nKilitlenecek uygulamayı yönetici menüsünden seçin."
+            countdown = null
+            return
+        }
+        if (!UpuLauncher.isInstalled(this)) {
+            status = "Seçili uygulama yüklü değil: $targetLabel"
+            countdown = null
+            return
+        }
+        status = "Hafif kiosk modu · Tam kilit için: Yönetici menüsü > Tam kilit kurulumu"
+        startCountdown(if (firstLaunchSinceBoot) 3 else 10)
     }
 
     /** QR kurulumundan sonra HMI indirilip kurulana kadar bekler, sonra başlatır. */
@@ -214,6 +246,7 @@ private fun KioskScreen(
     countdown: Int?,
     targetLabel: String,
     lockOff: Boolean,
+    softMode: Boolean,
     onStartNow: () -> Unit,
     onCornerTap: () -> Unit,
     onOpenAdmin: () -> Unit,
@@ -258,6 +291,12 @@ private fun KioskScreen(
                     onClick = onStartNow,
                     modifier = Modifier.height(80.dp).widthIn(min = 320.dp),
                 ) { Text("Şimdi başlat", fontSize = 26.sp) }
+            }
+            if (softMode) {
+                OutlinedButton(
+                    onClick = onOpenAdmin,
+                    modifier = Modifier.height(60.dp).widthIn(min = 320.dp),
+                ) { Text("Yönetici menüsü", fontSize = 20.sp) }
             }
         }
 

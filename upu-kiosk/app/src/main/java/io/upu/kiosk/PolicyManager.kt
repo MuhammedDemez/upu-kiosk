@@ -39,21 +39,31 @@ object PolicyManager {
         "android.permission.NEARBY_WIFI_DEVICES",     // API 33+
     )
 
-    private val BASE_RESTRICTIONS = listOf(
-        UserManager.DISALLOW_CONFIG_WIFI,
-        UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
-        UserManager.DISALLOW_CONFIG_TETHERING,
-        UserManager.DISALLOW_NETWORK_RESET,
-        UserManager.DISALLOW_AIRPLANE_MODE,
+    /** Her durumda (kilit kapalıyken de) geçerli korumalar. */
+    private val ALWAYS_RESTRICTIONS = listOf(
         UserManager.DISALLOW_FACTORY_RESET,
         UserManager.DISALLOW_SAFE_BOOT,
         UserManager.DISALLOW_ADD_USER,
-        UserManager.DISALLOW_MODIFY_ACCOUNTS,
-        UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
-        UserManager.DISALLOW_USB_FILE_TRANSFER,
-        UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA,
         UserManager.DISALLOW_SYSTEM_ERROR_DIALOGS,
     )
+
+    /**
+     * Yalnızca kiosk kilitliyken geçerli kısıtlamalar. Kilit kapalı / duraklatılmışken kalkar;
+     * tablet Wi-Fi, hesap ekleme, APK kurma ve dosya aktarımı için normal kullanılabilir.
+     */
+    private val LOCKED_RESTRICTIONS: List<String>
+        get() = listOfNotNull(
+            UserManager.DISALLOW_CONFIG_WIFI,
+            UserManager.DISALLOW_CONFIG_MOBILE_NETWORKS,
+            UserManager.DISALLOW_CONFIG_TETHERING,
+            UserManager.DISALLOW_NETWORK_RESET,
+            UserManager.DISALLOW_AIRPLANE_MODE,
+            UserManager.DISALLOW_MODIFY_ACCOUNTS,
+            UserManager.DISALLOW_INSTALL_UNKNOWN_SOURCES,
+            UserManager.DISALLOW_USB_FILE_TRANSFER,
+            UserManager.DISALLOW_MOUNT_PHYSICAL_MEDIA,
+            if (Build.VERSION.SDK_INT >= 33) UserManager.DISALLOW_SHARING_ADMIN_CONFIGURED_WIFI else null,
+        )
 
     private const val ACTION_PAUSE_END = "io.upu.kiosk.PAUSE_END"
     private const val ACTION_DEBUG_END = "io.upu.kiosk.DEBUG_END"
@@ -98,9 +108,12 @@ object PolicyManager {
         safe("setKeyguardDisabled") { dpm.setKeyguardDisabled(admin, locked) }
         safe("setStatusBarDisabled") { dpm.setStatusBarDisabled(admin, locked) }
 
-        val r = BASE_RESTRICTIONS.toMutableList()
-        if (Build.VERSION.SDK_INT >= 33) r += UserManager.DISALLOW_SHARING_ADMIN_CONFIGURED_WIFI
-        r.forEach { safe("restriction $it") { dpm.addUserRestriction(admin, it) } }
+        ALWAYS_RESTRICTIONS.forEach { safe("restriction $it") { dpm.addUserRestriction(admin, it) } }
+        if (locked) {
+            LOCKED_RESTRICTIONS.forEach { safe("restriction $it") { dpm.addUserRestriction(admin, it) } }
+        } else {
+            LOCKED_RESTRICTIONS.forEach { safe("clear $it") { dpm.clearUserRestriction(admin, it) } }
+        }
 
         // ADB: sadece üretimde ve teknisyen geçici açmamışsa kapat. Debug build'de ASLA.
         if (BuildConfig.PRODUCTION && !AdminState.isDebugWindowOpen(ctx))
@@ -122,7 +135,7 @@ object PolicyManager {
     private fun homeAlias(ctx: Context) = ComponentName(ctx.packageName, "${ctx.packageName}.KioskHome")
 
     /** Kiosk'un ana ekran (HOME) kaydını açar/kapatır. Kapalıyken tabletin kendi ana ekranı kullanılır. */
-    private fun setHomeAliasEnabled(ctx: Context, on: Boolean) = safe("homeAlias $on") {
+    fun setHomeAliasEnabled(ctx: Context, on: Boolean) = safe("homeAlias $on") {
         ctx.packageManager.setComponentEnabledSetting(
             homeAlias(ctx),
             if (on) android.content.pm.PackageManager.COMPONENT_ENABLED_STATE_ENABLED
@@ -225,8 +238,7 @@ object PolicyManager {
 
         safe("lockTaskPackages") { dpm.setLockTaskPackages(admin, emptyArray<String>()) }
         safe("lockTaskFeatures") { dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE) }
-        val all = BASE_RESTRICTIONS + UserManager.DISALLOW_DEBUGGING_FEATURES +
-            (if (Build.VERSION.SDK_INT >= 33) listOf(UserManager.DISALLOW_SHARING_ADMIN_CONFIGURED_WIFI) else emptyList())
+        val all = ALWAYS_RESTRICTIONS + LOCKED_RESTRICTIONS + UserManager.DISALLOW_DEBUGGING_FEATURES
         all.forEach { safe("clear $it") { dpm.clearUserRestriction(admin, it) } }
         safe("clearHome") { dpm.clearPackagePersistentPreferredActivities(admin, ctx.packageName) }
         setHomeAliasEnabled(ctx, false)  // tabletin kendi ana ekranı geri gelsin

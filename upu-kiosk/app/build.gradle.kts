@@ -27,8 +27,8 @@ android {
         applicationId = "io.upu.kiosk"
         minSdk = 28
         targetSdk = 36
-        versionCode = 3
-        versionName = "1.2.0"
+        versionCode = 5
+        versionName = "1.3.1"
         buildConfigField("String", "UPU_APP_PACKAGE", "\"$upuPkg\"")
         manifestPlaceholders["upuAppPackage"] = upuPkg
     }
@@ -97,4 +97,9 @@ dependencies {
     implementation("androidx.compose.ui:ui")
     implementation("androidx.compose.foundation:foundation")
     implementation("androidx.compose.material3:material3")
+
+    // Shizuku: bilgisayarsız kurulum (tabletin kendi kablosuz hata ayıklaması üzerinden)
+    val shizukuVersion = "13.1.5"
+    implementation("dev.rikka.shizuku:api:$shizukuVersion")
+    implementation("dev.rikka.shizuku:provider:$shizukuVersion")
 }

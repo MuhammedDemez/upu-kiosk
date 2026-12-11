@@ -131,8 +131,8 @@ object PolicyManager {
             dpm.setGlobalSetting(admin, Settings.Global.STAY_ON_WHILE_PLUGGED_IN, if (locked) "7" else "0")
         }
 
-        // Kilitliyken beyaz listede olmayan uygulamaları dondur; kilit kalkınca geri aç
-        AppFreezer.apply(ctx, locked)
+        // v1.4.0'da dondurulmuş uygulamalar kaldıysa geri aç (özellik kaldırıldı)
+        AppFreezer.unfreezeLeftovers(ctx)
     }
 
     private fun homeAlias(ctx: Context) = ComponentName(ctx.packageName, "${ctx.packageName}.KioskHome")
@@ -239,8 +239,8 @@ object PolicyManager {
         val admin = admin(ctx)
         val pkgs = lockPackages(ctx)
 
-        // Yetki bırakılmadan önce dondurulan uygulamalar geri açılmalı, yoksa gizli kalırlar
-        AppFreezer.unfreezeAllNow(ctx)
+        // Yetki bırakılmadan önce eski dondurulmuş uygulamalar geri açılmalı, yoksa gizli kalırlar
+        AppFreezer.unfreezeLeftoversNow(ctx)
         safe("lockTaskPackages") { dpm.setLockTaskPackages(admin, emptyArray<String>()) }
         safe("lockTaskFeatures") { dpm.setLockTaskFeatures(admin, DevicePolicyManager.LOCK_TASK_FEATURE_NONE) }
         val all = ALWAYS_RESTRICTIONS + LOCKED_RESTRICTIONS + UserManager.DISALLOW_DEBUGGING_FEATURES

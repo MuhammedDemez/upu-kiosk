@@ -27,8 +27,8 @@ android {
         applicationId = "io.upu.kiosk"
         minSdk = 28
         targetSdk = 36
-        versionCode = 6
-        versionName = "1.4.0"
+        versionCode = 7
+        versionName = "1.4.1"
         buildConfigField("String", "UPU_APP_PACKAGE", "\"$upuPkg\"")
         manifestPlaceholders["upuAppPackage"] = upuPkg
     }

@@ -45,7 +45,7 @@ $ADB -s <seri> logcat -s UpuKiosk
 | Dosya | Görevi |
 | --- | --- |
 | `PolicyManager.kt` | Bütün politikalar. `applyAll()` her açılışta ve durum değişince çağrılır; idempotent olmalı. |
-| `AppFreezer.kt` | Kilitliyken beyaz listede olmayan uygulamaları dondurur (aşağıya bak). |
+| `AppFreezer.kt` | v1.4.0'dan kalan dondurulmuş uygulamaları geri açar (aşağıya bak). |
 | `KioskActivity.kt` | HOME ekranı; `onResume`'da `applyAll` + kilit + hedef uygulamayı başlatma. |
 | `AdminActivity.kt` | PIN'li yönetici menüsü (Compose). Ekranlar `Screen` enum'unda. |
 | `AdminState.kt` | PIN özeti (PBKDF2), duraklatma / debug süreleri, kilit açık-kapalı. |
@@ -57,35 +57,20 @@ $ADB -s <seri> logcat -s UpuKiosk
 Kilit durumu: `locked = AdminState.isKioskEnabled && !AdminState.isPaused`. Kilit kapalıyken /
 duraklatmada tablet normal kullanılır; Wi-Fi vb. korumalar kalkar, sıfırlama koruması kalır.
 
-### Uygulama dondurma (AppFreezer, v1.4.0)
+### Uygulama dondurma (kaldırıldı, v1.4.1)
 
-- **Amaç:** Tablette yalnızca upu.io çalışsın; diğer uygulamalar işlemci ve RAM harcamasın.
-- **Yöntem:** `DevicePolicyManager.setApplicationHidden(true)`. Veri silinmez; uygulama "kurulu değil"
-  gibi davranır, süreci kapanır, arka plan işi ve bildirim alamaz.
-- **Kapsam:** simgesi olan (LAUNCHER) bütün uygulamalar ve `KNOWN_BACKGROUND` listesindeki servisler.
-- **Kilit kalkınca:** yalnızca bizim dondurduklarımız (`kiosk_freezer` prefs → `frozen`) geri açılır.
-  `removeKiosk()` Device Owner'ı bırakmadan önce `unfreezeAllNow()` ile hepsini açar.
-- **Asla dondurulmayanlar:**
-  - kiosk, hedef uygulama ve beyaz liste (`allow`),
-  - `PROTECTED` / `PROTECTED_PREFIXES`,
-  - HOME uygulamaları, klavyeler ve etkin WebView sağlayıcısı,
-  - `FLAG_PERSISTENT` olan uygulamalar.
-- **Bunları koruma listesinden çıkarma:**
-  - WebView: upu.io PDF ve Word'ü WebView'da açıyor.
-  - `com.google.android.gms`: ML Kit ve Firebase için gerekli.
-  - Ayarlar ve klavye: bakım sırasında lazım.
-- **Kamera ve hoparlör:** donanımdır, dondurmadan etkilenmez.
-- **İş parçacığı:** `setApplicationHidden` çağrıları tek iş parçacıklı executor'da sırayla yapılır.
-  Ana iş parçacığında çalıştırma.
-- **Yönetici menüsü:** PERFORMANS bölümünde dondurmayı aç/kapat düğmesi ve "İzin verilen uygulamalar"
-  (beyaz liste) ekranı var.
+- v1.4.0'daki dondurma özelliği (PERFORMANS bölümü, beyaz liste) v1.4.1'de geri alındı.
+- `AppFreezer.kt` artık yalnızca temizlik yapar: v1.4.0'ın gizlediği uygulamaları
+  (`kiosk_freezer` prefs → `frozen`) `applyAll` sırasında geri açar. `removeKiosk()` da
+  Device Owner'ı bırakmadan önce `unfreezeLeftoversNow()` çağırır.
+- Bütün tabletler v1.4.1+'a geçip liste boşaldıktan sonra bu sınıf silinebilir.
 
 ## Test tableti
 
 - Samsung Galaxy Tab A9+ (SM-X210), Android 16, Snapdragon 695, 8 GB RAM.
 - 2026-12-11 itibarıyla:
   - upu-kiosk v1.4.0 **debug** kurulu ve **Device Owner**.
-  - 44 uygulama donduruldu.
+  - 44 uygulama donduruldu (v1.4.1 kurulunca otomatik geri açılır).
   - Hesap yok.
 - Dondurmadan önceki ölçüm:
   - Boştayken toplam işlemci kullanımı ~%5–8 (8 çekirdek).

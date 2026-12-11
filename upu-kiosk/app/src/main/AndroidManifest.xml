@@ -8,12 +8,6 @@
     <!-- Faz 2 (uzaktan güncelleme) -->
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
-    <!-- Uygulama dondurma (beyaz liste): tabletteki bütün paketleri görebilmek için.
-         Play Store'a yüklenmeyen kurumsal (Device Owner) uygulama olduğu için uygundur. -->
-    <uses-permission
-        android:name="android.permission.QUERY_ALL_PACKAGES"
-        xmlns:tools="http://schemas.android.com/tools"
-        tools:ignore="QueryAllPackagesPermission" />
 
     <!-- Android 11+: upu.io'yu görebilmek ve başlatabilmek için şart -->
     <queries>

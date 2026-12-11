@@ -69,9 +69,11 @@ duraklatmada tablet normal kullanılır; Wi-Fi vb. korumalar kalkar, sıfırlama
 
 - Samsung Galaxy Tab A9+ (SM-X210), Android 16, Snapdragon 695, 8 GB RAM.
 - 2026-12-11 itibarıyla:
-  - upu-kiosk v1.4.0 **debug** kurulu ve **Device Owner**.
-  - 44 uygulama donduruldu (v1.4.1 kurulunca otomatik geri açılır).
+  - upu-kiosk v1.4.1 **debug** kurulu ve **Device Owner** (yeniden atandı).
+  - Dondurulmuş uygulama yok. upu.io (`com.upu.machine.app`) kurulu değil.
   - Hesap yok.
+- Yönetici menüsü Device Owner yokken "Hafif kiosk / Tam kilit kurulumu" menüsünü gösterir;
+  "15 dk duraklat" vb. tam menü yalnızca Device Owner varken görünür.
 - Dondurmadan önceki ölçüm:
   - Boştayken toplam işlemci kullanımı ~%5–8 (8 çekirdek).
   - Bluetooth ~%5–7 kullanıyordu; dondurulamaz, Ayarlar'dan kapatılmalı.

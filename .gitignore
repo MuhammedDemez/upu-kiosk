@@ -1,0 +1,21 @@
+# Gradle / derleme çıktıları
+.gradle/
+build/
+**/build/
+*.apk
+*.aab
+
+# Yerel ayarlar ve gizli bilgiler
+local.properties
+keystore.properties
+*.jks
+!upu-kiosk/keys/test-signing.jks
+
+# IDE
+.idea/
+*.iml
+.DS_Store
+
+# QR üretici çıktıları
+upu-kiosk/tools/provisioning_qr.png
+upu-kiosk/tools/provisioning.json

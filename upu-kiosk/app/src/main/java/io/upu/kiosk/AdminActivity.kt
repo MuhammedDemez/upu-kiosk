@@ -62,7 +62,7 @@ import rikka.shizuku.Shizuku
 /** PIN korumalı yönetici menüsü (Bölüm 4.7). */
 class AdminActivity : ComponentActivity() {
 
-    private enum class Screen { SET_PIN, ENTER_PIN, MENU, PICK_APP, WIFI, INFO, CHANGE_PIN, REMOVE_1, REMOVE_2, FULL_SETUP, SOFT_GUIDE }
+    private enum class Screen { SET_PIN, ENTER_PIN, MENU, PICK_APP, ALLOW_APPS, WIFI, INFO, CHANGE_PIN, REMOVE_1, REMOVE_2, FULL_SETUP, SOFT_GUIDE }
 
     private var screen by mutableStateOf(Screen.ENTER_PIN)
     private var message by mutableStateOf("")
@@ -87,7 +87,7 @@ class AdminActivity : ComponentActivity() {
             override fun handleOnBackPressed() {
                 when (screen) {
                     Screen.SET_PIN -> Unit // PIN belirlenmeden çıkılamaz
-                    Screen.PICK_APP, Screen.WIFI, Screen.INFO, Screen.CHANGE_PIN, Screen.REMOVE_1, Screen.REMOVE_2,
+                    Screen.PICK_APP, Screen.ALLOW_APPS, Screen.WIFI, Screen.INFO, Screen.CHANGE_PIN, Screen.REMOVE_1, Screen.REMOVE_2,
                     Screen.FULL_SETUP, Screen.SOFT_GUIDE -> go(Screen.MENU)
                     else -> finish()
                 }
@@ -114,6 +114,7 @@ class AdminActivity : ComponentActivity() {
                         Screen.ENTER_PIN -> EnterPinForm()
                         Screen.MENU -> Menu()
                         Screen.PICK_APP -> PickApp()
+                        Screen.ALLOW_APPS -> AllowApps()
                         Screen.WIFI -> WifiForm()
                         Screen.INFO -> DeviceInfo()
                         Screen.CHANGE_PIN -> NewPinForm("Yeni PIN") { pin ->
@@ -313,6 +314,22 @@ class AdminActivity : ComponentActivity() {
                 }
             }
         }
+
+        SectionLabel("PERFORMANS")
+        val freezeOn = AppFreezer.isEnabled(ctx)
+        Text(
+            "Kullanılmayan uygulamaları dondurma: " + (if (freezeOn) "AÇIK" else "KAPALI") +
+                "  ·  Dondurulan: ${AppFreezer.frozen(ctx).size}" +
+                (if (enabled && !paused) "" else "  (kilit kapalıyken hepsi açıktır)"),
+            color = Color(0xFFB8C1CC), fontSize = 16.sp,
+            modifier = Modifier.widthIn(max = 480.dp).fillMaxWidth(),
+        )
+        MenuButton(if (freezeOn) "Uygulama dondurmayı kapat" else "Uygulama dondurmayı aç") {
+            AppFreezer.setEnabled(ctx, !freezeOn)
+            toast(if (freezeOn) "Dondurulan uygulamalar geri açılıyor" else "Kullanılmayan uygulamalar donduruluyor")
+            tick++
+        }
+        MenuButton("İzin verilen uygulamalar (beyaz liste)") { go(Screen.ALLOW_APPS) }
 
         SectionLabel("CİHAZ")
         MenuButton("Wi-Fi ağını tanımla") { go(Screen.WIFI) }
@@ -615,6 +632,73 @@ class AdminActivity : ComponentActivity() {
                     Text(app.pkg, color = Color.Gray, fontSize = 13.sp)
                 }
                 if (selected) Text("✓ seçili", color = Color(0xFF7CC4FF), fontSize = 15.sp)
+            }
+        }
+        OutlinedButton(onClick = { go(Screen.MENU) }) { Text("Geri") }
+    }
+
+    // ---------------- Beyaz liste (dondurulmayacak uygulamalar) ----------------
+
+    @Composable
+    private fun AllowApps() {
+        val ctx = this@AdminActivity
+        @Suppress("UNUSED_VARIABLE") val t = tick
+        var version by remember { mutableStateOf(0) }
+        val apps = remember(version) { AppFreezer.entries(ctx) }
+        var query by remember { mutableStateOf("") }
+        Title("İzin verilen uygulamalar")
+        Text(
+            "Kilit açıkken işaretli olmayan uygulamalar dondurulur: çalışmaz, işlemci ve RAM harcamaz. " +
+                "upu-kiosk, kilitli uygulama (${TargetApp.label(ctx, TargetApp.get(ctx))}), Ayarlar, klavye, " +
+                "Play Hizmetleri ve sistem bileşenleri her zaman açıktır. Kamera ve hoparlör etkilenmez.",
+            color = Color.Gray, fontSize = 15.sp,
+            modifier = Modifier.widthIn(max = 560.dp),
+        )
+        OutlinedTextField(
+            value = query, onValueChange = { query = it }, label = { Text("Ara") },
+            singleLine = true, modifier = Modifier.widthIn(max = 560.dp).fillMaxWidth(),
+        )
+        val shown = apps.filter {
+            query.isBlank() || it.label.contains(query, ignoreCase = true) || it.pkg.contains(query, ignoreCase = true)
+        }
+        if (shown.isEmpty()) Text("Uygulama bulunamadı", color = Color.Gray)
+        shown.forEach { app ->
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .widthIn(max = 560.dp).fillMaxWidth()
+                    .background(
+                        if (app.allowed) Color(0xFF1F3A5F) else Color(0xFF161B22),
+                        RoundedCornerShape(12.dp),
+                    )
+                    .clickable {
+                        AppFreezer.setAllowed(ctx, app.pkg, !app.allowed)
+                        toast(if (app.allowed) "${app.label} dondurulacak" else "${app.label} açık kalacak")
+                        version++
+                    }
+                    .padding(horizontal = 16.dp, vertical = 12.dp),
+            ) {
+                val bmp = remember(app.pkg) {
+                    try { app.icon?.toBitmap(96, 96)?.asImageBitmap() } catch (e: Exception) { null }
+                }
+                if (bmp != null) {
+                    Image(bitmap = bmp, contentDescription = null, modifier = Modifier.size(44.dp))
+                } else {
+                    Spacer(Modifier.size(44.dp))
+                }
+                Column(Modifier.padding(start = 16.dp).weight(1f)) {
+                    Text(app.label, color = Color.White, fontSize = 18.sp)
+                    Text(app.pkg, color = Color.Gray, fontSize = 13.sp)
+                }
+                Text(
+                    when {
+                        app.allowed -> "✓ açık kalır"
+                        app.frozen -> "donduruldu"
+                        else -> "dondurulacak"
+                    },
+                    color = if (app.allowed) Color(0xFF7CC4FF) else Color(0xFF8B95A1),
+                    fontSize = 15.sp,
+                )
             }
         }
         OutlinedButton(onClick = { go(Screen.MENU) }) { Text("Geri") }
